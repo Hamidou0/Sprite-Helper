@@ -223,15 +223,37 @@ def tone_diamond_edges(
     grayscale: int,
     contrast: int,
     sprite_indices: set[int],
+    quadrants: set[str] | None = None,
+    target_edges: bool = True,
+    target_interior: bool = False,
 ) -> Image.Image:
     rgba = np.asarray(sheet.convert("RGBA"), dtype=np.uint8).copy()
-    edges = mask_edge_coordinates(width, height)
+    edges = set(mask_edge_coordinates(width, height))
+    keep = np.asarray(diamond_keep_mask(width, height), dtype=np.uint8) > 127
+    if quadrants is None:
+        quadrants = {"upper-left", "upper-right", "lower-left", "lower-right"}
     for tile_row in range(rows):
         for tile_column in range(columns):
             sprite_index = tile_row * columns + tile_column
             if sprite_index not in sprite_indices:
                 continue
-            for x, y in edges:
+            targets = set()
+            if target_edges:
+                targets.update(edges)
+            if target_interior:
+                targets.update(
+                    (x, y)
+                    for y in range(height)
+                    for x in range(width)
+                    if keep[y, x] and (x, y) not in edges
+                )
+            for x, y in targets:
+                quadrant = (
+                    ("upper-" if y < height / 2 else "lower-")
+                    + ("left" if x < width / 2 else "right")
+                )
+                if quadrant not in quadrants:
+                    continue
                 sx = tile_column * width + x
                 sy = tile_row * height + y
                 if sy >= rgba.shape[0] or sx >= rgba.shape[1]:
@@ -247,6 +269,106 @@ def tone_diamond_edges(
                 )
     return Image.fromarray(rgba, "RGBA")
 
+
+def normalize_diamond_edges(
+    sheet: Image.Image,
+    columns: int,
+    rows: int,
+    width: int,
+    height: int,
+    sprite_indices: set[int],
+    quadrants: set[str] | None = None,
+) -> Image.Image:
+    rgba = np.asarray(sheet.convert("RGBA"), dtype=np.uint8).copy()
+    source = rgba.copy()
+    keep = np.asarray(diamond_keep_mask(width, height), dtype=np.uint8) > 127
+    edges = set(mask_edge_coordinates(width, height))
+    if quadrants is None:
+        quadrants = {"upper-left", "upper-right", "lower-left", "lower-right"}
+
+    for tile_row in range(rows):
+        for tile_column in range(columns):
+            sprite_index = tile_row * columns + tile_column
+            if sprite_index not in sprite_indices:
+                continue
+            for edge_x, edge_y in edges:
+                quadrant = (
+                    ("upper-" if edge_y < height / 2 else "lower-")
+                    + ("left" if edge_x < width / 2 else "right")
+                )
+                if quadrant not in quadrants:
+                    continue
+
+                sx = tile_column * width + edge_x
+                sy = tile_row * height + edge_y
+                if sy >= rgba.shape[0] or sx >= rgba.shape[1]:
+                    continue
+                if source[sy, sx, 3] == 0:
+                    continue
+
+                original = source[sy, sx, :3].astype(np.float32)
+                weighted = np.zeros(3, dtype=np.float64)
+                total_weight = 0.0
+
+                center_x = (width - 1) / 2
+                center_y = (height - 1) / 2
+                dx = center_x - edge_x
+                dy = center_y - edge_y
+                length = (dx * dx + dy * dy) ** 0.5
+                normal_x = dx / length if length else 0
+                normal_y = dy / length if length else 0
+
+                samples = set()
+                for oy in range(-3, 4):
+                    for ox in range(-3, 4):
+                        x = edge_x + ox
+                        y = edge_y + oy
+                        if 0 <= x < width and 0 <= y < height and keep[y, x]:
+                            samples.add((x, y))
+                for step in range(1, 7):
+                    x = round(edge_x + normal_x * step)
+                    y = round(edge_y + normal_y * step)
+                    if 0 <= x < width and 0 <= y < height and keep[y, x]:
+                        samples.add((x, y))
+
+                for x, y in samples:
+                    local_sx = tile_column * width + x
+                    local_sy = tile_row * height + y
+                    if source[local_sy, local_sx, 3] == 0:
+                        continue
+                    distance = ((x - edge_x) ** 2 + (y - edge_y) ** 2) ** 0.5
+                    if distance > 6:
+                        continue
+                    color = source[local_sy, local_sx, :3].astype(np.float32)
+                    color_distance = float(np.sum((color - original) ** 2))
+                    spatial_weight = 1 / (1 + distance)
+                    similarity_weight = np.exp(-color_distance / (2 * 45 ** 2))
+                    weight = spatial_weight * similarity_weight
+                    weighted += color * weight
+                    total_weight += weight
+
+                for neighbor_x, neighbor_y in edges:
+                    if (neighbor_x, neighbor_y) == (edge_x, edge_y):
+                        continue
+                    neighbor_distance = (
+                        (neighbor_x - edge_x) ** 2 + (neighbor_y - edge_y) ** 2
+                    ) ** 0.5
+                    if neighbor_distance > 2.5:
+                        continue
+                    neighbor_sx = tile_column * width + neighbor_x
+                    neighbor_sy = tile_row * height + neighbor_y
+                    if source[neighbor_sy, neighbor_sx, 3] == 0:
+                        continue
+                    color = source[neighbor_sy, neighbor_sx, :3].astype(np.float32)
+                    color_distance = float(np.sum((color - original) ** 2))
+                    weight = 0.25 / (1 + neighbor_distance)
+                    weight *= np.exp(-color_distance / (2 * 45 ** 2))
+                    weighted += color * weight
+                    total_weight += weight
+
+                if total_weight:
+                    rgba[sy, sx, :3] = np.rint(weighted / total_weight).astype(np.uint8)
+    return Image.fromarray(rgba, "RGBA")
 
 def normalize_diamond(
     cell: Image.Image,
@@ -314,6 +436,96 @@ def normalize_prop(
     y = canvas_height - sprite.height
     canvas.paste(sprite, (x, y), sprite.getchannel("A"))
     return canvas
+
+
+def trim_and_stretch_processed_tile(
+    tile: Image.Image,
+    axis: str,
+    side: str,
+    point: str,
+    stretch: bool = True,
+    copy_width_delta: int = 0,
+    copy_offset_x: int = 0,
+    copy_offset_y: int = 0,
+) -> Image.Image:
+    rgba = tile.convert("RGBA")
+    alpha = np.asarray(rgba.getchannel("A"), dtype=np.uint8)
+    ys, xs = np.where(alpha > 0)
+    if not len(xs):
+        return rgba.copy()
+
+    axis = axis.lower()
+    side = side.lower()
+    point = point.lower()
+    if axis not in ("vertical", "horizontal"):
+        raise ValueError("Trim axis must be vertical or horizontal")
+
+    if point == "left":
+        anchor_x = int(xs.min())
+        candidates = np.where(xs == anchor_x)[0]
+        anchor_y = int(ys[candidates[len(candidates) // 2]])
+    elif point == "right":
+        anchor_x = int(xs.max())
+        candidates = np.where(xs == anchor_x)[0]
+        anchor_y = int(ys[candidates[len(candidates) // 2]])
+    elif point == "top":
+        anchor_y = int(ys.min())
+        candidates = np.where(ys == anchor_y)[0]
+        anchor_x = int(xs[candidates[len(candidates) // 2]])
+    else:
+        anchor_y = int(ys.max())
+        candidates = np.where(ys == anchor_y)[0]
+        anchor_x = int(xs[candidates[len(candidates) // 2]])
+
+    width, height = rgba.size
+    if not stretch:
+        return rgba.copy()
+
+    rebuilt = rgba.copy()
+    if axis == "vertical" and side in ("left", "right"):
+        if side == "left":
+            trim_count = min(width - 1, max(1, anchor_x))
+            copy_width = max(1, trim_count + copy_width_delta)
+            fill_left = anchor_x
+            fill_right = min(width, fill_left + copy_width)
+            if fill_right > fill_left:
+                fill = rgba.crop((fill_left, 0, fill_right, height))
+                rebuilt = rgba.copy()
+                vertical_shift = max(0, height - anchor_y - 1) + copy_offset_y
+                rebuilt.paste(fill, (copy_offset_x, vertical_shift), fill)
+        else:
+            trim_count = min(width - 1, max(1, width - anchor_x))
+            copy_width = max(1, trim_count + copy_width_delta)
+            fill_left = max(0, anchor_x - copy_width)
+            if anchor_x > fill_left:
+                fill = rgba.crop((fill_left, 0, anchor_x, height))
+                rebuilt = rgba.copy()
+                vertical_shift = max(0, height - anchor_y - 1) + copy_offset_y
+                rebuilt.paste(fill, (anchor_x + copy_offset_x, vertical_shift), fill)
+    elif axis == "horizontal" and side in ("top", "bottom"):
+        if side == "top":
+            trim_count = min(height - 1, max(1, anchor_y))
+            copy_height = max(1, trim_count + copy_width_delta)
+            fill_top = anchor_y
+            fill_bottom = min(height, fill_top + copy_height)
+            if fill_bottom > fill_top:
+                fill = rgba.crop((0, fill_top, width, fill_bottom))
+                rebuilt = rgba.copy()
+                horizontal_shift = max(0, width - anchor_x - 1) + copy_offset_x
+                rebuilt.paste(fill, (horizontal_shift, copy_offset_y), fill)
+        else:
+            trim_count = min(height - 1, max(1, height - anchor_y))
+            copy_height = max(1, trim_count + copy_width_delta)
+            fill_top = max(0, anchor_y - copy_height)
+            if anchor_y > fill_top:
+                fill = rgba.crop((0, fill_top, width, anchor_y))
+                rebuilt = rgba.copy()
+                horizontal_shift = max(0, width - anchor_x - 1) + copy_offset_x
+                rebuilt.paste(fill, (horizontal_shift, anchor_y + copy_offset_y), fill)
+    else:
+        return rgba.copy()
+
+    return rebuilt
 
 
 def write_qa(path: Path, rows: list[dict[str, object]]) -> None:
