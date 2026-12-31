@@ -1,0 +1,318 @@
+{
+    "automappingRulesFile": "",
+    "commands": [
+    ],
+    "compatibilityVersion": 1100,
+    "extensionsPath": "extensions",
+    "folders": [
+        "."
+    ],
+    "properties": [
+    ],
+    "propertyTypes": [
+        {
+            "color": "#ffa0a0a4",
+            "drawFill": true,
+            "id": 3,
+            "members": [
+                {
+                    "name": "role",
+                    "type": "string",
+                    "value": "station"
+                },
+                {
+                    "name": "station",
+                    "type": "string",
+                    "value": "bar_counter"
+                }
+            ],
+            "name": "bar",
+            "type": "class",
+            "useAs": [
+                "property",
+                "map",
+                "layer",
+                "object",
+                "tile",
+                "tileset",
+                "wangcolor",
+                "wangset",
+                "project"
+            ]
+        },
+        {
+            "color": "#ffa0a0a4",
+            "drawFill": true,
+            "id": 9,
+            "members": [
+                {
+                    "name": "container",
+                    "propertyType": "container_enum_container",
+                    "type": "string",
+                    "value": "wine_crate"
+                },
+                {
+                    "name": "role",
+                    "type": "string",
+                    "value": "container"
+                }
+            ],
+            "name": "container",
+            "type": "class",
+            "useAs": [
+                "property",
+                "map",
+                "layer",
+                "object",
+                "tile",
+                "tileset",
+                "wangcolor",
+                "wangset",
+                "project"
+            ]
+        },
+        {
+            "id": 10,
+            "name": "container_enum_container",
+            "storageType": "string",
+            "type": "enum",
+            "values": [
+                "wine_crate",
+                "cellar_strongbox"
+            ],
+            "valuesAsFlags": false
+        },
+        {
+            "color": "#ffa0a0a4",
+            "drawFill": true,
+            "id": 4,
+            "members": [
+                {
+                    "name": "role",
+                    "type": "string",
+                    "value": "station"
+                },
+                {
+                    "name": "station",
+                    "type": "string",
+                    "value": "hearth"
+                }
+            ],
+            "name": "cooking_fire",
+            "type": "class",
+            "useAs": [
+                "property",
+                "map",
+                "layer",
+                "object",
+                "tile",
+                "tileset",
+                "wangcolor",
+                "wangset",
+                "project"
+            ]
+        },
+        {
+            "id": 13,
+            "name": "door_enum_role",
+            "storageType": "string",
+            "type": "enum",
+            "values": [
+                "front",
+                "back"
+            ],
+            "valuesAsFlags": false
+        },
+        {
+            "color": "#ffa0a0a4",
+            "drawFill": true,
+            "id": 12,
+            "members": [
+                {
+                    "name": "role",
+                    "propertyType": "door_enum_role",
+                    "type": "string",
+                    "value": "front"
+                }
+            ],
+            "name": "doors",
+            "type": "class",
+            "useAs": [
+                "property",
+                "map",
+                "layer",
+                "object",
+                "tile",
+                "tileset",
+                "wangcolor",
+                "wangset",
+                "project"
+            ]
+        },
+        {
+            "color": "#ffa0a0a4",
+            "drawFill": true,
+            "id": 1,
+            "members": [
+                {
+                    "name": "role",
+                    "type": "string",
+                    "value": "entry"
+                }
+            ],
+            "name": "entry_map",
+            "type": "class",
+            "useAs": [
+                "property",
+                "map",
+                "layer",
+                "object",
+                "tile",
+                "tileset",
+                "wangcolor",
+                "wangset",
+                "project"
+            ]
+        },
+        {
+            "color": "#ffa0a0a4",
+            "drawFill": true,
+            "id": 5,
+            "members": [
+                {
+                    "name": "role",
+                    "type": "string",
+                    "value": "npc_slot"
+                },
+                {
+                    "name": "slot",
+                    "propertyType": "npc_enum_slot",
+                    "type": "string",
+                    "value": "keeper"
+                },
+                {
+                    "name": "zone",
+                    "propertyType": "npc_enum_zone",
+                    "type": "string",
+                    "value": "z_common"
+                }
+            ],
+            "name": "npc",
+            "type": "class",
+            "useAs": [
+                "property",
+                "map",
+                "layer",
+                "object",
+                "tile",
+                "tileset",
+                "wangcolor",
+                "wangset",
+                "project"
+            ]
+        },
+        {
+            "id": 6,
+            "name": "npc_enum_slot",
+            "storageType": "string",
+            "type": "enum",
+            "values": [
+                "keeper"
+            ],
+            "valuesAsFlags": false
+        },
+        {
+            "id": 7,
+            "name": "npc_enum_zone",
+            "storageType": "string",
+            "type": "enum",
+            "values": [
+                "z_common",
+                "z_kitchen",
+                "z_cellar"
+            ],
+            "valuesAsFlags": false
+        },
+        {
+            "color": "#ffa0a0a4",
+            "drawFill": true,
+            "id": 16,
+            "members": [
+                {
+                    "name": "role",
+                    "propertyType": "room_enum_role",
+                    "type": "string",
+                    "value": "storage"
+                },
+                {
+                    "name": "room",
+                    "propertyType": "room_enum_room",
+                    "type": "string",
+                    "value": "common_room"
+                }
+            ],
+            "name": "room",
+            "type": "class",
+            "useAs": [
+                "property",
+                "map",
+                "layer",
+                "object",
+                "tile",
+                "tileset",
+                "wangcolor",
+                "wangset",
+                "project"
+            ]
+        },
+        {
+            "id": 14,
+            "name": "room_enum_role",
+            "storageType": "string",
+            "type": "enum",
+            "values": [
+                "storage",
+                "cellar",
+                "shopfront"
+            ],
+            "valuesAsFlags": false
+        },
+        {
+            "color": "#ffa0a0a4",
+            "drawFill": true,
+            "id": 11,
+            "members": [
+                {
+                    "name": "role",
+                    "type": "string",
+                    "value": "stairs"
+                }
+            ],
+            "name": "stairs",
+            "type": "class",
+            "useAs": [
+                "property",
+                "map",
+                "layer",
+                "object",
+                "tile",
+                "tileset",
+                "wangcolor",
+                "wangset",
+                "project"
+            ]
+        },
+        {
+            "id": 15,
+            "name": "room_enum_room",
+            "storageType": "string",
+            "type": "enum",
+            "values": [
+                "common_room",
+                "cellar",
+                "kitchen"
+            ],
+            "valuesAsFlags": false
+        }
+    ]
+}

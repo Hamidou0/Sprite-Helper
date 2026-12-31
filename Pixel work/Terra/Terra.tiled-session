@@ -1,0 +1,21 @@
+{
+    "activeFile": "",
+    "expandedProjectPaths": [
+    ],
+    "fileStates": {
+    },
+    "last.exportedFilePath": "C:/Users/hamid/Desktop/Ai_sprite/Terra/bar_1_level_1",
+    "last.imagePath": "C:/Users/hamid/Desktop/Sprite_Create/SPRITE_SHEETS/gui_output",
+    "map.lastUsedExportFilter": "JSON map files (*.tmj *.json)",
+    "openFiles": [
+    ],
+    "project": "Terra.tiled-project",
+    "property.type": "room_enum_room",
+    "recentFiles": [
+    ],
+    "tileset.lastUsedFormat": "tsx",
+    "tileset.tileSize": {
+        "height": 64,
+        "width": 32
+    }
+}

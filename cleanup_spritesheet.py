@@ -6,6 +6,14 @@ import numpy as np
 from PIL import Image
 
 
+def save_image(image: Image.Image, path: Path) -> None:
+    suffix = path.suffix.lower()
+    if suffix in (".jpg", ".jpeg"):
+        image.convert("RGB").save(path, format="JPEG", quality=95)
+        return
+    image.save(path)
+
+
 def diamond_mask(width: int, height: int) -> Image.Image:
     if width <= 0 or height <= 0:
         raise ValueError("Mask dimensions must be positive")
@@ -438,6 +446,45 @@ def normalize_prop(
     return canvas
 
 
+def enlarge_opaque_content(
+    tile: Image.Image,
+    percent: float,
+    target_width: int,
+    target_height: int,
+) -> Image.Image:
+    """Enlarge opaque content, then center-crop/pad it to the target canvas."""
+    rgba = tile.convert("RGBA")
+    alpha = np.asarray(rgba.getchannel("A"), dtype=np.uint8)
+    ys, xs = np.where(alpha > 0)
+    if not len(xs):
+        return Image.new("RGBA", (target_width, target_height), (0, 0, 0, 0))
+
+    bounds = (
+        int(xs.min()),
+        int(ys.min()),
+        int(xs.max()) + 1,
+        int(ys.max()) + 1,
+    )
+    content = rgba.crop(bounds)
+    scale = max(1.0, 1.0 + percent / 100.0)
+    enlarged_size = (
+        max(1, round(content.width * scale)),
+        max(1, round(content.height * scale)),
+    )
+    enlarged = content.resize(enlarged_size, Image.Resampling.NEAREST)
+
+    target = Image.new("RGBA", (target_width, target_height), (0, 0, 0, 0))
+    source_left = max(0, (enlarged.width - target_width) // 2)
+    source_top = max(0, (enlarged.height - target_height) // 2)
+    source_right = min(enlarged.width, source_left + target_width)
+    source_bottom = min(enlarged.height, source_top + target_height)
+    cropped = enlarged.crop((source_left, source_top, source_right, source_bottom))
+    paste_x = (target_width - cropped.width) // 2
+    paste_y = (target_height - cropped.height) // 2
+    target.paste(cropped, (paste_x, paste_y))
+    return target
+
+
 def trim_and_stretch_processed_tile(
     tile: Image.Image,
     axis: str,
@@ -620,7 +667,7 @@ def process_sheet(args: argparse.Namespace) -> None:
             f"{output_path.stem}_mask_{size_suffix}{output_path.suffix or '.png'}"
         )
         mask_dir.mkdir(parents=True, exist_ok=True)
-        target_mask.save(mask_output)
+        save_image(target_mask, mask_output)
         print(f"Diamond mask preview -> {mask_output}")
 
         if args.diamond_mask_only:
@@ -697,7 +744,7 @@ def process_sheet(args: argparse.Namespace) -> None:
         )
         target_output.parent.mkdir(parents=True, exist_ok=True)
         target_qa.parent.mkdir(parents=True, exist_ok=True)
-        sheet_output.save(target_output)
+        save_image(sheet_output, target_output)
         write_qa(target_qa, qa_rows)
         print(
             f"Source sprite/cell widths: {source_width_text}; "

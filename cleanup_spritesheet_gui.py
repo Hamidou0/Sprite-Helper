@@ -12,6 +12,18 @@ LIGHT_CHECKER = (220, 220, 220, 255)
 DARK_CHECKER = (180, 180, 180, 255)
 
 
+def parse_preview_target(text: str) -> tuple[int, int]:
+    normalized = text.strip().lower().replace(" ", "")
+    parts = normalized.split("x")
+    if len(parts) != 2:
+        raise ValueError("Preview target must use WxH, for example 100x50.")
+    width = int(parts[0])
+    height = int(parts[1])
+    if width < 1 or height < 1:
+        raise ValueError("Preview target dimensions must be positive.")
+    return width, height
+
+
 def checkerboard(image: Image.Image) -> Image.Image:
     rgba = image.convert("RGBA")
     background = Image.new("RGBA", rgba.size)
@@ -49,6 +61,7 @@ class SpriteCleanupGui:
         self.rows = tk.StringVar(value="8")
         self.mode = tk.StringVar(value="diamonds")
         self.target = tk.StringVar(value="32x16")
+        self.output_format = tk.StringVar(value="PNG")
         self.prop_width = tk.StringVar(value="128")
         self.prop_height = tk.StringVar(value="128")
         self.alpha_threshold = tk.StringVar(value="128")
@@ -75,6 +88,8 @@ class SpriteCleanupGui:
         self.trim_copy_width_delta = tk.StringVar(value="0")
         self.trim_copy_offset_x = tk.StringVar(value="0")
         self.trim_copy_offset_y = tk.StringVar(value="0")
+        self.raw_enlarge_percent = tk.StringVar(value="10")
+        self.raw_enlarge_sprites = tk.StringVar(value="all")
         self.covered_red = tk.DoubleVar(value=0)
         self.covered_green = tk.DoubleVar(value=0)
         self.covered_blue = tk.DoubleVar(value=0)
@@ -110,7 +125,7 @@ class SpriteCleanupGui:
         ttk.Combobox(
             controls_container,
             textvariable=options_group,
-            values=("All", "General", "Diamonds", "Touch-up", "Overlays", "Shift", "Trim", "Map"),
+            values=("All", "General", "Diamonds", "Touch-up", "Overlays", "Shift", "Trim", "Raw enlarge", "Map"),
             state="readonly",
             width=14,
         ).grid(row=0, column=1, sticky="w")
@@ -161,6 +176,14 @@ class SpriteCleanupGui:
         )
         self.input_label = ttk.Label(controls, text="No file loaded", wraplength=220)
         self.input_label.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 8))
+        ttk.Label(controls, text="Save format").grid(row=4, column=0, sticky="w")
+        ttk.Combobox(
+            controls,
+            textvariable=self.output_format,
+            values=("PNG", "JPEG"),
+            state="readonly",
+            width=9,
+        ).grid(row=4, column=1, sticky="w")
 
         def numeric_row(label: str, variable: tk.StringVar, row: int) -> None:
             ttk.Label(controls, text=label).grid(row=row, column=0, sticky="w")
@@ -404,6 +427,22 @@ class SpriteCleanupGui:
         ttk.Entry(controls, textvariable=self.trim_copy_offset_y, width=8).grid(
             row=57, column=1, columnspan=2, sticky="w"
         )
+        ttk.Label(controls, text="Raw enlarge percent").grid(row=58, column=0, sticky="w")
+        ttk.Entry(controls, textvariable=self.raw_enlarge_percent, width=8).grid(
+            row=58, column=1, columnspan=2, sticky="w"
+        )
+        ttk.Label(controls, text="Raw enlarge sprites").grid(row=59, column=0, sticky="w")
+        ttk.Entry(controls, textvariable=self.raw_enlarge_sprites, width=22).grid(
+            row=59, column=1, columnspan=2, sticky="ew"
+        )
+        ttk.Label(controls, text="all or 0,2-4").grid(
+            row=60, column=0, columnspan=3, sticky="w"
+        )
+        ttk.Button(
+            controls,
+            text="Apply raw enlarge/crop",
+            command=self.apply_raw_enlarge,
+        ).grid(row=61, column=0, columnspan=3, sticky="ew")
 
         def sync_shift_field(field_var: tk.StringVar, shift_var: tk.IntVar) -> None:
             try:
@@ -434,7 +473,7 @@ class SpriteCleanupGui:
         all_controls: list[tk.Widget] = []
         controls_by_row: dict[int, list[tk.Widget]] = {}
         grid_options: dict[tk.Widget, dict[str, object]] = {}
-        for row in range(58):
+        for row in range(62):
             row_widgets = controls.grid_slaves(row=row)
             controls_by_row[row] = row_widgets
             for widget in row_widgets:
@@ -457,6 +496,7 @@ class SpriteCleanupGui:
             "Overlays": range(40, 42),
             "Shift": range(42, 47),
             "Trim": range(47, 58),
+            "Raw enlarge": range(58, 62),
         }
 
         def apply_options_group(*_args: object) -> None:
@@ -529,7 +569,12 @@ class SpriteCleanupGui:
     def load_input(self) -> None:
         filename = filedialog.askopenfilename(
             title="Select sprite sheet",
-            filetypes=(("PNG images", "*.png"), ("All images", "*.*")),
+            filetypes=(
+                ("Image files", "*.png *.jpg *.jpeg"),
+                ("PNG images", "*.png"),
+                ("JPEG images", "*.jpg *.jpeg"),
+                ("All images", "*.*"),
+            ),
         )
         if not filename:
             return
@@ -575,10 +620,7 @@ class SpriteCleanupGui:
                 try:
                     columns = int(self.columns.get())
                     rows = int(self.rows.get())
-                    if self.mode.get() == "props":
-                        sprite_width, sprite_height = map(int, self.target.get().split("x"))
-                    else:
-                        sprite_width, sprite_height = map(int, self.target.get().split("x"))
+                    sprite_width, sprite_height = parse_preview_target(self.target.get())
                 except (TypeError, ValueError):
                     columns = rows = 0
                     sprite_width = sprite_height = 0
@@ -664,9 +706,10 @@ class SpriteCleanupGui:
             rows = int(self.rows.get())
             sprite_index = int(self.map_sprite_index.get())
             if self.mode.get() == "props":
-                target_width, target_height = map(int, self.target.get().split("x"))
+                target_width, target_height = parse_preview_target(self.target.get())
+                self.target.set(f"{target_width}x{target_height}")
             else:
-                target_width, target_height = map(int, self.target.get().split("x"))
+                target_width, target_height = parse_preview_target(self.target.get())
             candidate_columns = self.preview_image.width // target_width
             candidate_rows = self.preview_image.height // target_height
             candidate_count = candidate_columns * candidate_rows
@@ -1043,7 +1086,8 @@ class SpriteCleanupGui:
             alpha_threshold = int(self.alpha_threshold.get())
             prop_width = int(self.prop_width.get())
             prop_height = int(self.prop_height.get())
-            target_width, target_height = map(int, self.target.get().split("x"))
+            target_width, target_height = parse_preview_target(self.target.get())
+            self.target.set(f"{target_width}x{target_height}")
         except ValueError as exc:
             messagebox.showerror("Invalid option", str(exc))
             return
@@ -1096,9 +1140,10 @@ class SpriteCleanupGui:
             columns = int(self.columns.get())
             rows = int(self.rows.get())
             if self.mode.get() == "props":
-                tile_width, tile_height = map(int, self.target.get().split("x"))
+                tile_width, tile_height = parse_preview_target(self.target.get())
+                self.target.set(f"{tile_width}x{tile_height}")
             else:
-                tile_width, tile_height = map(int, self.target.get().split("x"))
+                tile_width, tile_height = parse_preview_target(self.target.get())
             sprite_indices = self.parse_sprite_indices(
                 self.shift_sprites.get(),
                 columns * rows,
@@ -1153,7 +1198,8 @@ class SpriteCleanupGui:
         try:
             columns = int(self.columns.get())
             rows = int(self.rows.get())
-            tile_width, tile_height = map(int, self.target.get().split("x"))
+            tile_width, tile_height = parse_preview_target(self.target.get())
+            self.target.set(f"{tile_width}x{tile_height}")
             sprite_indices = self.parse_sprite_indices(
                 self.trim_sprites.get(),
                 columns * rows,
@@ -1216,6 +1262,99 @@ class SpriteCleanupGui:
         self.render_canvases()
         self.status.config(text="Trim/stretch variants appended as new columns.")
 
+    def apply_raw_enlarge(self) -> None:
+        if self.raw_image is None or self.preview_image is None:
+            messagebox.showwarning(
+                "Missing sheet",
+                "Load a raw sheet and generate a preview first.",
+            )
+            return
+        if self.mask_only.get():
+            messagebox.showwarning(
+                "Raw enlarge unavailable",
+                "Raw enlarge/crop is unavailable for mask-only previews.",
+            )
+            return
+        try:
+            columns = int(self.columns.get())
+            rows = int(self.rows.get())
+            target_width, target_height = parse_preview_target(self.target.get())
+            self.target.set(f"{target_width}x{target_height}")
+            percent = float(self.raw_enlarge_percent.get())
+            sprite_indices = self.parse_sprite_indices(
+                self.raw_enlarge_sprites.get(),
+                columns * rows,
+            )
+            alpha_threshold = int(self.alpha_threshold.get())
+        except (TypeError, ValueError) as exc:
+            messagebox.showerror("Invalid raw enlarge settings", str(exc))
+            return
+        if percent < 0:
+            messagebox.showerror("Invalid raw enlarge settings", "Percent cannot be negative.")
+            return
+
+        raw_cells = cleanup.extract_grid(self.raw_image, columns, rows)
+        variants: list[Image.Image] = []
+        for index in sorted(sprite_indices):
+            raw_cell = raw_cells[index]
+            enlarged = cleanup.enlarge_opaque_content(
+                raw_cell,
+                percent,
+                target_width,
+                target_height,
+            )
+            if self.mode.get() == "diamonds":
+                variants.append(
+                    cleanup.normalize_diamond(
+                        enlarged,
+                        target_width,
+                        target_height,
+                        alpha_threshold,
+                        self.apply_mask.get(),
+                        self.edge_cleanup.get(),
+                    )
+                )
+            else:
+                variants.append(
+                    cleanup.normalize_prop(
+                        enlarged,
+                        target_width,
+                        target_height,
+                        alpha_threshold,
+                    )
+                )
+
+        if not variants:
+            messagebox.showwarning("No raw sprites", "No matching raw tiles were selected.")
+            return
+
+        current = self.preview_image.convert("RGBA")
+        current_columns = current.width // target_width
+        variant_columns = (len(variants) + rows - 1) // rows
+        extended = Image.new(
+            "RGBA",
+            ((current_columns + variant_columns) * target_width, current.height),
+            (0, 0, 0, 0),
+        )
+        extended.paste(current, (0, 0))
+        for variant_number, variant in enumerate(variants):
+            extra_column = variant_number // rows
+            extra_row = variant_number % rows
+            extended.paste(
+                variant,
+                (
+                    (current_columns + extra_column) * target_width,
+                    extra_row * target_height,
+                ),
+            )
+
+        self.preview_image = extended
+        if self.preview_path is not None:
+            extended.save(self.preview_path)
+        self.base_preview_image = extended.copy()
+        self.render_canvases()
+        self.status.config(text="Raw enlarge/crop variants appended to the preview.")
+
     def apply_to_preview(self) -> None:
         if self.base_preview_image is None or self.preview_path is None:
             messagebox.showwarning("Nothing to apply", "Generate a preview first.")
@@ -1233,7 +1372,7 @@ class SpriteCleanupGui:
                 self.edge_sprites.get(),
                 columns * rows,
             )
-            target_width, target_height = map(int, self.target.get().split("x"))
+            target_width, target_height = parse_preview_target(self.target.get())
         except (TypeError, ValueError) as exc:
             messagebox.showerror("Invalid touch-up settings", str(exc))
             return
@@ -1283,7 +1422,7 @@ class SpriteCleanupGui:
                 self.edge_sprites.get(),
                 columns * rows,
             )
-            target_width, target_height = map(int, self.target.get().split("x"))
+            target_width, target_height = parse_preview_target(self.target.get())
         except (TypeError, ValueError) as exc:
             messagebox.showerror("Invalid edge normalization settings", str(exc))
             return
@@ -1339,7 +1478,8 @@ class SpriteCleanupGui:
             return
 
         try:
-            tile_width, tile_height = map(int, self.target.get().split("x"))
+            tile_width, tile_height = parse_preview_target(self.target.get())
+            self.target.set(f"{tile_width}x{tile_height}")
         except (TypeError, ValueError) as exc:
             messagebox.showerror("Invalid preview target", str(exc))
             return
@@ -1367,26 +1507,83 @@ class SpriteCleanupGui:
         selection = tk.Toplevel(self.root)
         selection.title("Select final tiles")
         selection.transient(self.root)
-        frame = ttk.Frame(selection, padding=8)
-        frame.grid(row=0, column=0, sticky="nsew")
+        screen_width = selection.winfo_screenwidth()
+        screen_height = selection.winfo_screenheight()
+        selection_canvas = tk.Canvas(
+            selection,
+            width=min(800, max(300, screen_width - 40)),
+            height=min(600, max(160, screen_height - 180)),
+            background="#666",
+        )
+        selection_scroll_y = ttk.Scrollbar(
+            selection,
+            orient="vertical",
+            command=selection_canvas.yview,
+        )
+        selection_scroll_x = ttk.Scrollbar(
+            selection,
+            orient="horizontal",
+            command=selection_canvas.xview,
+        )
+        selection_canvas.configure(
+            xscrollcommand=selection_scroll_x.set,
+            yscrollcommand=selection_scroll_y.set,
+        )
+        selection_canvas.grid(row=0, column=0, sticky="nsew")
+        selection_scroll_y.grid(row=0, column=1, sticky="ns")
+        selection_scroll_x.grid(row=1, column=0, sticky="ew")
+        frame = ttk.Frame(selection_canvas, padding=8)
+        selection_canvas.create_window((0, 0), window=frame, anchor="nw")
+        frame.bind(
+            "<Configure>",
+            lambda _event: selection_canvas.configure(
+                scrollregion=selection_canvas.bbox("all")
+            ),
+        )
         selections = [tk.BooleanVar(value=True) for _ in candidates]
-        tile_photos: list[ImageTk.PhotoImage] = []
-        for index, (tile, selected) in enumerate(zip(candidates, selections)):
+        for index, (_tile, selected) in enumerate(zip(candidates, selections)):
             row, column = divmod(index, candidate_columns)
-            thumb = checkerboard(tile).resize(
-                (max(1, tile.width), max(1, tile.height)),
-                Image.Resampling.NEAREST,
-            )
-            photo = ImageTk.PhotoImage(thumb)
-            tile_photos.append(photo)
-            tile_button = tk.Checkbutton(
+            tile_button = tk.Canvas(
                 frame,
-                image=photo,
-                compound="top",
-                text=str(index),
-                variable=selected,
+                width=15,
+                height=15,
+                highlightthickness=0,
+                background="#ddd",
             )
-            tile_button.grid(row=row * 2, column=column, padx=4, pady=2)
+            tile_button.grid(row=row * 2, column=column, padx=2, pady=2)
+            tile_button.create_rectangle(
+                0,
+                0,
+                14,
+                14,
+                outline="#777",
+                fill="#66a3ff" if selected.get() else "#ddd",
+            )
+
+            def toggle_selection(
+                _event: tk.Event,
+                selection_var: tk.BooleanVar = selected,
+            ) -> None:
+                selection_var.set(not selection_var.get())
+
+            def draw_selection(
+                *_args: object,
+                button: tk.Canvas = tile_button,
+                selection_var: tk.BooleanVar = selected,
+            ) -> None:
+                button.delete("all")
+                button.create_rectangle(
+                    0,
+                    0,
+                    14,
+                    14,
+                    outline="#777",
+                    fill="#66a3ff" if selection_var.get() else "#ddd",
+                )
+
+            tile_button.bind("<Button-1>", toggle_selection)
+            selected.trace_add("write", draw_selection)
+            ttk.Label(frame, text=str(index)).grid(row=row * 2 + 1, column=column)
 
         layout_frame = ttk.Frame(selection, padding=(8, 0, 8, 8))
         layout_frame.grid(row=1, column=0, sticky="w")
@@ -1425,14 +1622,15 @@ class SpriteCleanupGui:
 
         def destination_path() -> tuple[Path, Path]:
             base = self.input_path.parent
+            extension = ".jpg" if self.output_format.get() == "JPEG" else ".png"
             if self.mask_only.get():
                 destination_dir = base / "gui_masks"
-                destination = destination_dir / f"{self.input_path.stem}_mask_{self.target.get()}.png"
+                destination = destination_dir / f"{self.input_path.stem}_mask_{self.target.get()}{extension}"
             else:
                 destination_dir = base / "gui_output"
                 suffix = "_edgeclean" if self.edge_cleanup.get() else ""
-                size = self.target.get()
-                destination = destination_dir / f"{self.input_path.stem}{suffix}_{size}.png"
+                size = self.target.get().strip().lower().replace(" ", "")
+                destination = destination_dir / f"{self.input_path.stem}{suffix}_{size}{extension}"
             return destination_dir, destination
 
         def preview_selected() -> None:
@@ -1469,9 +1667,34 @@ class SpriteCleanupGui:
             final_popup = tk.Toplevel(self.root)
             final_popup.title("Approve final file")
             final_popup.transient(self.root)
-            preview_canvas = tk.Canvas(final_popup, width=min(800, final.width), height=min(600, final.height), background="#666")
+            final_screen_width = final_popup.winfo_screenwidth()
+            final_screen_height = final_popup.winfo_screenheight()
+            canvas_width = min(800, max(300, final_screen_width - 40))
+            canvas_height = min(600, max(160, final_screen_height - 120))
+            preview_canvas = tk.Canvas(
+                final_popup,
+                width=canvas_width,
+                height=canvas_height,
+                background="#666",
+            )
+            preview_scroll_y = ttk.Scrollbar(
+                final_popup,
+                orient="vertical",
+                command=preview_canvas.yview,
+            )
+            preview_scroll_x = ttk.Scrollbar(
+                final_popup,
+                orient="horizontal",
+                command=preview_canvas.xview,
+            )
+            preview_canvas.configure(
+                xscrollcommand=preview_scroll_x.set,
+                yscrollcommand=preview_scroll_y.set,
+            )
             preview_canvas.grid(row=0, column=0, sticky="nsew")
-            fit = min(800 / final.width, 600 / final.height, 1)
+            preview_scroll_y.grid(row=0, column=1, sticky="ns")
+            preview_scroll_x.grid(row=1, column=0, sticky="ew")
+            fit = min(canvas_width / final.width, canvas_height / final.height, 1)
             displayed = checkerboard(final).resize(
                 (max(1, round(final.width * fit)), max(1, round(final.height * fit))),
                 Image.Resampling.NEAREST,
@@ -1479,6 +1702,9 @@ class SpriteCleanupGui:
             photo = ImageTk.PhotoImage(displayed)
             preview_canvas.create_image(0, 0, anchor="nw", image=photo)
             preview_canvas.image = photo
+            preview_canvas.configure(
+                scrollregion=(0, 0, displayed.width, displayed.height)
+            )
 
             def cancel_final() -> None:
                 final_popup.destroy()
@@ -1487,7 +1713,7 @@ class SpriteCleanupGui:
             def approve_final() -> None:
                 destination_dir, destination = destination_path()
                 destination_dir.mkdir(parents=True, exist_ok=True)
-                final.save(destination)
+                cleanup.save_image(final, destination)
                 if not self.mask_only.get():
                     qa_dir = self.input_path.parent / "gui_QA"
                     qa_dir.mkdir(parents=True, exist_ok=True)
@@ -1501,11 +1727,19 @@ class SpriteCleanupGui:
                 self.status.config(text=f"Approved and saved: {destination}")
                 messagebox.showinfo("Saved", f"Approved output saved:\n{destination}")
 
-            ttk.Button(final_popup, text="Cancel", command=cancel_final).grid(row=1, column=0, sticky="w")
-            ttk.Button(final_popup, text="Approve", command=approve_final).grid(row=1, column=0, sticky="e")
+            final_buttons = ttk.Frame(final_popup, padding=(8, 6))
+            final_buttons.grid(row=2, column=0, sticky="ew")
+            ttk.Button(final_buttons, text="Cancel", command=cancel_final).grid(row=0, column=0, sticky="w")
+            ttk.Button(final_buttons, text="Approve", command=approve_final).grid(row=0, column=1, sticky="e")
+            final_buttons.columnconfigure(0, weight=1)
+            final_buttons.columnconfigure(1, weight=1)
 
-        ttk.Button(selection, text="Cancel", command=selection.destroy).grid(row=2, column=0, sticky="w")
-        ttk.Button(selection, text="Preview selected", command=preview_selected).grid(row=2, column=0, sticky="e")
+        selection_buttons = ttk.Frame(selection, padding=(8, 6))
+        selection_buttons.grid(row=2, column=0, sticky="ew")
+        ttk.Button(selection_buttons, text="Cancel", command=selection.destroy).grid(row=0, column=0, sticky="w")
+        ttk.Button(selection_buttons, text="Preview selected", command=preview_selected).grid(row=0, column=1, sticky="e")
+        selection_buttons.columnconfigure(0, weight=1)
+        selection_buttons.columnconfigure(1, weight=1)
 
     def _close(self) -> None:
         self.temp_dir.cleanup()
